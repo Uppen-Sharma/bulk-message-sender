@@ -50,7 +50,7 @@ public class DatabaseController {
         }
     }
 
-    @PostMapping("/preview")
+    @PostMapping("/employees/preview")
     public ResponseEntity<?> previewMessages(@RequestBody Map<String, Object> request) {
         try {
             @SuppressWarnings("unchecked")

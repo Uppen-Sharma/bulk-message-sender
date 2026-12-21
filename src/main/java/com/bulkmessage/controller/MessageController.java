@@ -26,7 +26,7 @@ public class MessageController {
 
     @GetMapping("/")
     public String index(Model model) {
-        List<String> tables = databaseService.getAllTables();
+        List<Map<String, Object>> tables = databaseService.getAllTables();
         model.addAttribute("tables", tables);
         return "index";
     }
