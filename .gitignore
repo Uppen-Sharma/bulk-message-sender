@@ -1,0 +1,34 @@
+# Maven and JVM
+target/
+*.class
+*.jar
+*.war
+*.log
+hs_err_pid*
+!.mvn/wrapper/maven-wrapper.jar
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+application-*.properties
+application-*.yml
+application-*.yaml
+*.pem
+*.key
+*.p12
+*.jks
+*.sql
+*.dump
+
+# Editors and local files
+.idea/
+.vscode/
+*.iml
+.project
+.classpath
+.settings/
+.DS_Store
+Thumbs.db
+*.bak
+*.new

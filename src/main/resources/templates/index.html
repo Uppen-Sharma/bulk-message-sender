@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <title>Bulk Message Sender</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .preview-container {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .message-preview {
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+        }
+        .table-selection {
+            border: 1px solid #dee2e6;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 4px;
+        }
+        .recipient-list {
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .fields-container {
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .selected-count {
+            font-size: 0.9em;
+            color: #6c757d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container mt-4">
+        <h2>Bulk Message Sender</h2>
+        
+        <div class="row mt-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Message Configuration</h5>
+                        
+                        <div class="mb-4">
+                            <label class="form-label">Step 1: Select Tables</label>
+                            <div id="tablesContainer">
+                                <!-- Tables will be loaded here -->
+                            </div>
+                            <button id="addTableBtn" class="btn btn-secondary mt-2">Add Table</button>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label">Step 2: Select Recipients</label>
+                            <div class="recipient-list mb-2">
+                                <!-- Recipients will be loaded here -->
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <button class="btn btn-sm btn-outline-primary" id="selectAllBtn">Select All</button>
+                                    <button class="btn btn-sm btn-outline-secondary ms-2" id="clearSelectionBtn">Clear</button>
+                                </div>
+                                <span class="selected-count">Selected: <span id="selectedCount">0</span></span>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label">Step 3: Compose Message</label>
+                            <div class="fields-container mb-2">
+                                <!-- Available fields will be loaded here -->
+                            </div>
+                            <textarea id="messageTemplate" class="form-control mt-2" rows="4" placeholder="Type your message here..."></textarea>
+                            <small class="text-muted">Click on fields above to insert them into your message</small>
+                        </div>
+
+                        <button id="previewBtn" class="btn btn-primary">Generate Preview</button>
+                        <button id="sendBtn" class="btn btn-success ms-2" disabled>Send Messages</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Message Preview</h5>
+                        <div id="previewContainer" class="preview-container">
+                            <!-- Preview messages will be inserted here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script>
+        $(document).ready(function() {
+            let selectedEmployees = new Set();
+            let tableCounter = 0;
+            
+            // Load tables
+            function loadTables() {
+                $.get('/api/tables', function(tables) {
+                    const container = $('#tablesContainer');
+                    container.empty();
+                    
+                    tables.forEach(table => {
+                        addTableSelection(table.name, table.displayName);
+                    });
+                });
+            }
+            
+            // Add table selection
+            function addTableSelection(tableName, displayName) {
+                const tableDiv = $(`
+                    <div class="table-selection">
+                        <h6>${displayName}</h6>
+                        <div class="fields-list">
+                            <!-- Fields will be loaded here -->
+                        </div>
+                    </div>
+                `);
+                
+                // Load fields for this table
+                $.get(`/api/tables/${tableName}/columns`, function(columns) {
+                    const fieldsList = tableDiv.find('.fields-list');
+                    columns.forEach(column => {
+                        const fieldBtn = $(`
+                            <button class="btn btn-sm btn-outline-secondary m-1 field-btn"
+                                    data-field="${tableName}.${column.name}">
+                                ${column.name}
+                            </button>
+                        `);
+                        fieldsList.append(fieldBtn);
+                    });
+                });
+                
+                $('#tablesContainer').append(tableDiv);
+            }
+            
+            // Load employee numbers
+            function loadEmployeeNumbers() {
+                $.get('/api/employees/numbers', function(employees) {
+                    const list = $('.recipient-list');
+                    list.empty();
+                    
+                    employees.forEach(emp => {
+                        const checkbox = $(`
+                            <div class="form-check">
+                                <input class="form-check-input employee-checkbox" type="checkbox" 
+                                       value="${emp.id}" id="emp${emp.id}">
+                                <label class="form-check-label" for="emp${emp.id}">
+                                    ${emp.name} (${emp.code}) - ${emp.mobileNo}
+                                </label>
+                            </div>
+                        `);
+                        list.append(checkbox);
+                    });
+                });
+            }
+            
+            // Initialize
+            loadTables();
+            loadEmployeeNumbers();
+            
+            // Handle employee selection
+            $(document).on('change', '.employee-checkbox', function() {
+                if (this.checked) {
+                    selectedEmployees.add($(this).val());
+                } else {
+                    selectedEmployees.delete($(this).val());
+                }
+                $('#selectedCount').text(selectedEmployees.size);
+            });
+            
+            // Handle select all/clear
+            $('#selectAllBtn').click(function() {
+                $('.employee-checkbox').prop('checked', true).trigger('change');
+            });
+            
+            $('#clearSelectionBtn').click(function() {
+                $('.employee-checkbox').prop('checked', false).trigger('change');
+                selectedEmployees.clear();
+                $('#selectedCount').text('0');
+            });
+            
+            // Handle field insertion
+            $(document).on('click', '.field-btn', function() {
+                const field = $(this).data('field');
+                const messageTemplate = $('#messageTemplate');
+                const cursorPos = messageTemplate[0].selectionStart;
+                const currentText = messageTemplate.val();
+                const newText = currentText.substring(0, cursorPos) + `{${field}}` + ' ' + currentText.substring(cursorPos);
+                messageTemplate.val(newText);
+            });
+            
+            // Handle preview generation
+            $('#previewBtn').click(function() {
+                if (selectedEmployees.size === 0) {
+                    alert('Please select at least one recipient');
+                    return;
+                }
+                
+                const request = {
+                    employeeIds: Array.from(selectedEmployees),
+                    messageTemplate: $('#messageTemplate').val()
+                };
+                
+                $.ajax({
+                    url: '/api/preview',
+                    method: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify(request),
+                    success: function(previews) {
+                        const container = $('#previewContainer');
+                        container.empty();
+                        
+                        previews.forEach(preview => {
+                            const messageDiv = $('<div class="message-preview">');
+                            messageDiv.append($('<strong>').text('To: ' + preview.name));
+                            messageDiv.append($('<br>'));
+                            messageDiv.append($('<strong>').text('Mobile: ' + preview.mobileNo));
+                            messageDiv.append($('<hr>'));
+                            messageDiv.append($('<div>').text(preview.message));
+                            container.append(messageDiv);
+                        });
+                        
+                        $('#sendBtn').prop('disabled', false);
+                    }
+                });
+            });
+            
+            // Handle send button
+            $('#sendBtn').click(function() {
+                if (selectedEmployees.size === 0) {
+                    alert('Please select at least one recipient');
+                    return;
+                }
+                
+                const request = {
+                    employeeIds: Array.from(selectedEmployees),
+                    messageTemplate: $('#messageTemplate').val()
+                };
+                
+                $.ajax({
+                    url: '/api/send',
+                    method: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify(request),
+                    success: function(response) {
+                        alert('Messages have been queued for sending!');
+                        // Clear selections after successful send
+                        $('#clearSelectionBtn').click();
+                        $('#messageTemplate').val('');
+                        $('#previewContainer').empty();
+                        $('#sendBtn').prop('disabled', true);
+                    },
+                    error: function(xhr, status, error) {
+                        alert('Error sending messages: ' + error);
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="mb-0">${tableName}</h6>
+                                <button class="btn btn-sm btn-outline-danger remove-table">Remove</button>
+                            </div>
+                            <div class="fields-container">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span>Available Fields:</span>
+                                    <button class="btn btn-sm btn-outline-primary load-fields">Show Fields</button>
+                                </div>
+                                <div class="fields-list" style="display: none;"></div>
+                            </div>
+                        </div>
+                    `);
+                    $('#selectedTables').append(tableContainer);
+                }
+                $(this).val(''); // Reset dropdown
+            });
+
+            // Handle field loading
+            $(document).on('click', '.load-fields', function() {
+                const tableContainer = $(this).closest('.selected-table');
+                const tableName = tableContainer.find('h6').text();
+                const fieldsList = tableContainer.find('.fields-list');
+                const loadButton = $(this);
+
+                if (fieldsList.is(':hidden')) {
+                    $.get(`/api/tables/${tableName}/columns`, function(columns) {
+                        const fieldButtons = $('<div class="row g-2"></div>');
+                        columns.forEach(column => {
+                            fieldButtons.append(`
+                                <div class="col-md-4">
+                                    <button class="btn btn-sm btn-outline-secondary w-100 field-button" 
+                                            data-table="${tableName}" 
+                                            data-field="${column}">
+                                        ${column}
+                                    </button>
+                                </div>
+                            `);
+                        });
+                        fieldsList.html(fieldButtons).slideDown();
+                        loadButton.text('Hide Fields');
+                    });
+                } else {
+                    fieldsList.slideUp();
+                    loadButton.text('Show Fields');
+                }
+            });
+
+            // Handle table removal
+            $(document).on('click', '.remove-table', function() {
+                const tableId = $(this).attr('id');
+                const fieldsContainer = $(this).closest('.col-12').find('.fields-container');
+                const tableName = $(this).val();
+
+                if ($(this).is(':checked')) {
+                    $.get(`/api/tables/${tableName}/columns`, function(columns) {
+                        const fieldsList = $('<div class="row"></div>');
+                        columns.forEach(column => {
+                            const fieldBtn = $(`
+                                <div class="col-md-4 mb-2">
+                                    <button class="btn btn-sm btn-outline-secondary w-100 field-button" 
+                                            data-table="${tableName}" 
+                                            data-field="${column}">
+                                        ${column}
+                                    </button>
+                                </div>
+                            `);
+                            fieldsList.append(fieldBtn);
+                        });
+                        fieldsContainer.html(fieldsList).show();
+                    });
+                } else {
+                    fieldsContainer.hide().empty();
+                }
+            });
+
+            // Field button click handling
+            $(document).on('click', '.field-button', function() {
+                const tableName = $(this).data('table');
+                const fieldName = $(this).data('field');
+                const fieldToken = `{${tableName}.${fieldName}}`;
+                const messageTemplate = $('#messageTemplate');
+                const cursorPos = messageTemplate[0].selectionStart;
+                const currentText = messageTemplate.val();
+                const newText = currentText.substring(0, cursorPos) + fieldToken + ' ' + currentText.substring(cursorPos);
+                messageTemplate.val(newText);
+                
+                // Add to used fields list
+                addUsedField(tableName, fieldName);
+            });
+
+            function addUsedField(tableName, fieldName) {
+                const fieldId = `${tableName}-${fieldName}`;
+                if (!$(`.used-field[data-id="${fieldId}"]`).length) {
+                    const fieldTag = $(`
+                        <span class="badge bg-secondary me-2 mb-2 used-field" data-id="${fieldId}" data-token="{${tableName}.${fieldName}}">
+                            ${tableName}.${fieldName}
+                            <button type="button" class="btn-close btn-close-white ms-2" aria-label="Remove"></button>
+                        </span>
+                    `);
+                    $('.used-fields-list').append(fieldTag);
+                }
+            }
+
+            // Remove field tag and from message
+            $(document).on('click', '.used-field .btn-close', function() {
+                const fieldTag = $(this).closest('.used-field');
+                const fieldToken = fieldTag.data('token');
+                const messageTemplate = $('#messageTemplate');
+                const currentText = messageTemplate.val();
+                messageTemplate.val(currentText.replace(fieldToken + ' ', ''));
+                fieldTag.remove();
+            });
+
+            // Update used fields on page load
+            function updateUsedFieldsFromMessage() {
+                const messageText = $('#messageTemplate').val();
+                const fieldRegex = /{([^}]+)}/g;
+                let match;
+
+                $('.used-fields-list').empty();
+                while ((match = fieldRegex.exec(messageText)) !== null) {
+                    const [fullToken, field] = match;
+                    const [tableName, fieldName] = field.split('.');
+                    addUsedField(tableName, fieldName);
+                }
+            }
+                const tableSelect = tableSelection.find('.table-select');
+                const fieldsSelect = tableSelection.find('.fields-select');
+                const joinCondition = tableSelection.find('.join-condition');
+                
+                if (tableSelection.index() > 0) {
+                    joinCondition.show();
+                }
+                
+                tableSelect.change(function() {
+                    const tableName = $(this).val();
+                    if (tableName) {
+                        $.get(`/api/tables/${tableName}/columns`, function(columns) {
+                            fieldsSelect.empty();
+                            columns.forEach(column => {
+                                fieldsSelect.append(`<option value="${column}">${column}</option>`);
+                            });
+                            fieldsSelect.prop('disabled', false);
+                        });
+                    }
+                });
+
+                // Handle field insertion
+                tableSelection.find('.insert-selected-field').click(function() {
+                    const selectedField = fieldsSelect.val();
+                    const tableName = tableSelect.val();
+                    if (selectedField && selectedField.length > 0 && tableName) {
+                        const messageTemplate = $('#messageTemplate');
+                        const cursorPos = messageTemplate[0].selectionStart;
+                        const currentText = messageTemplate.val();
+                        
+                        selectedField.forEach(field => {
+                            const fieldToken = `{${tableName}.${field}}`;
+                            const beforeCursor = currentText.substring(0, cursorPos);
+                            const afterCursor = currentText.substring(cursorPos);
+                            const newText = beforeCursor + fieldToken + ' ' + afterCursor;
+                            messageTemplate.val(newText);
+                        });
+                        
+                        // Restore focus and update cursor position
+                        messageTemplate.focus();
+                    }
+                });
+
+                // Track cursor position
+                $('#messageTemplate').on('click keyup', function() {
+                    const cursorPos = this.selectionStart;
+                    $('#cursorPosition').text('Cursor: ' + cursorPos);
+                });
+                
+                tableSelection.find('.add-condition').click(function() {
+                    const condition = tableSelection.find('.join-field').val();
+                    if (condition) {
+                        const conditionsList = tableSelection.find('.join-conditions-list');
+                        const conditionItem = $('<div class="mt-2 d-flex align-items-center">' +
+                            '<span class="me-2">' + condition + '</span>' +
+                            '<button class="btn btn-sm btn-danger remove-condition">Remove</button>' +
+                            '</div>');
+                        conditionsList.append(conditionItem);
+                        tableSelection.find('.join-field').val('');
+                    }
+                });
+            }
+            
+            $('#addTableBtn').click(function() {
+                const newTableSelection = $('.table-selection').first().clone();
+                newTableSelection.find('select').val('').prop('disabled', false);
+                newTableSelection.find('.join-conditions-list').empty();
+                newTableSelection.find('.join-condition').show();
+                $('#tableSelections').append(newTableSelection);
+                initializeTableSelection(newTableSelection);
+            });
+            
+            // Initialize the first table selection
+            initializeTableSelection($('.table-selection').first());
+
+            $('#previewBtn').click(function() {
+                const tableSelections = [];
+                $('.table-selection').each(function() {
+                    const selection = {
+                        tableName: $(this).find('.table-select').val(),
+                        selectedFields: $(this).find('.fields-select').val() || [],
+                        joinConditions: []
+                    };
+                    
+                    $(this).find('.join-conditions-list .me-2').each(function() {
+                        selection.joinConditions.push($(this).text());
+                    });
+                    
+                    if (selection.tableName && selection.selectedFields.length > 0) {
+                        tableSelections.push(selection);
+                    }
+                });
+                
+                const request = {
+                    tableSelections: tableSelections,
+                    messageTemplate: $('#messageTemplate').val()
+                };
+
+                $.ajax({
+                    url: '/api/preview',
+                    method: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify(request),
+                    success: function(previews) {
+                        const container = $('#previewContainer');
+                        container.empty();
+                        
+                        previews.forEach(preview => {
+                            const messageDiv = $('<div class="message-preview">');
+                            const messageHtml = $('<div>');
+                            messageHtml.append($('<strong>').text('Message: '));
+                            messageHtml.append($('<div>').text(preview.generatedMessage));
+                            messageHtml.append($('<hr>'));
+                            messageHtml.append($('<strong>').text('Data Used: '));
+                            
+                            const dataList = $('<ul>');
+                            Object.entries(preview).forEach(([key, value]) => {
+                                if (key !== 'generatedMessage') {
+                                    dataList.append($('<li>').text(`${key}: ${value}`));
+                                }
+                            });
+                            messageHtml.append(dataList);
+                            
+                            messageDiv.html(messageHtml);
+                            container.append(messageDiv);
+                        });
+                        
+                        $('#sendBtn').prop('disabled', false);
+                    }
+                });
+            });
+
+            $('#sendBtn').click(function() {
+                const tableSelections = [];
+                $('.table-selection').each(function() {
+                    const selection = {
+                        tableName: $(this).find('.table-select').val(),
+                        selectedFields: $(this).find('.fields-select').val() || [],
+                        joinConditions: []
+                    };
+                    
+                    $(this).find('.join-conditions-list .me-2').each(function() {
+                        selection.joinConditions.push($(this).text());
+                    });
+                    
+                    if (selection.tableName && selection.selectedFields.length > 0) {
+                        tableSelections.push(selection);
+                    }
+                });
+                
+                const request = {
+                    tableSelections: tableSelections,
+                    messageTemplate: $('#messageTemplate').val()
+                };
+
+                $.ajax({
+                    url: '/api/send',
+                    method: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify(request),
+                    success: function(response) {
+                        alert('Messages have been queued for sending!');
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>
